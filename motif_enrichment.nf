@@ -45,7 +45,7 @@ workflow cavsMotifEnrichment {
 
 workflow {
     params.agr_pvals = "${params.outdir}/aggregated.${params.aggregation_key}.bed"
-    motif_counts = Channel.fromPath("${params.motif_counts_ref}/*.counts.bed")
+    motif_counts = Channel.fromPath("${params.motif_counts_ref}/*.counts.bed.gz")
         | map(it -> tuple(it.name.replaceAll(".counts.bed.gz", ""), it, file(params.agr_pvals)))
         | cavsMotifEnrichment
 
