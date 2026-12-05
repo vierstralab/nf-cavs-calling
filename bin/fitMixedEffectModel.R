@@ -36,6 +36,8 @@ vpcontrol <- lme4::lmerControl(
 process_group <- function(testedDF, vpcontrol) {
     # Calculate weights within the group
     testedDF$w <- testedDF$inverse_mse / mean(testedDF$inverse_mse)
+    # Center at no imbalance (es = 0.5), so t-tests of group coefficients test es == 0.5
+    testedDF$es_centered <- testedDF$es - 0.5
 
     full_variance <- weighted.var(testedDF$es, testedDF$w)
 
@@ -61,12 +63,12 @@ process_group <- function(testedDF, vpcontrol) {
 
     tryCatch({
         # Fit the linear mixed-effects models
-        fullModel <- lmer(es ~ 0 + group_id + (1 | indiv_id), 
+        fullModel <- lmer(es_centered ~ 0 + group_id + (1 | indiv_id), 
             data = testedDF, weights=w, REML=FALSE,
             control=vpcontrol
         )
 
-        reducedModel <- lmer(es ~ 1 + (1 | indiv_id),
+        reducedModel <- lmer(es_centered ~ 1 + (1 | indiv_id),
             data = testedDF, weights=w, REML=FALSE,
             control=vpcontrol
         )
@@ -84,6 +86,7 @@ process_group <- function(testedDF, vpcontrol) {
 
         names(coefficientDF)[names(coefficientDF) == "Estimate"] <- "group_es"
         names(coefficientDF)[names(coefficientDF) == "Std. Error"] <- "group_es_std"
+        coefficientDF$group_es <- coefficientDF$group_es + 0.5
 
         # Extract variance and standard deviation of random effect for indiv_id
         fitStats <- lme4::VarCorr(fullModel)

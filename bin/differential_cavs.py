@@ -1,11 +1,12 @@
 import argparse
-from aggregation import aggregate_pvalues_df, check_if_tested, starting_columns, calc_fdr_pd
-from AI_statistics.vectorized_estimators import logit_es
+from cavs_calling.aggregation import aggregate_pvalues_df, check_if_tested, starting_columns, calc_fdr_pd
+from cavs_calling.ai_statistics.vectorized_estimators import logit_es
 import numpy as np
 import pandas as pd
 
 
-def main(tested, pvals, max_cover_tr=15, differential_fdr_tr=0.05, aggregation_fdr=0.1):
+def annotate_differential(tested, pvals, max_cover_tr=15, differential_fdr_tr=0.05, aggregation_fdr=0.1):
+    pvals = pvals.copy()
     tested_length = len(tested.index)
     tested = tested.merge(pvals)
     assert len(tested.index) == tested_length, f"Length of tested dataframe changed from {tested_length} to {len(tested.index)}"
@@ -21,11 +22,11 @@ def main(tested, pvals, max_cover_tr=15, differential_fdr_tr=0.05, aggregation_f
     
 
     tested['var_es * mse'] = tested.eval('(es - group_es)**2 * inverse_mse')
-    tested['es * mse'] = tested.eval('es * inverse_mse')
+    tested['mse'] = 1 / tested['inverse_mse']
     mse_estimates = tested.groupby(['variant_id', 'group_id']).agg(
         var_es_sum=('var_es * mse', 'sum'),
         inverse_mse_sum=('inverse_mse', 'sum'),
-        mean_group_mse=('inverse_mse', lambda x: np.mean(1/x))
+        mean_group_mse=('mse', 'mean')
     ).eval(
         '''
         group_es_var = var_es_sum / inverse_mse_sum
@@ -73,8 +74,23 @@ def main(tested, pvals, max_cover_tr=15, differential_fdr_tr=0.05, aggregation_f
     return pvals
 
 
+def main(tested, pvals, max_cover_tr=15, differential_fdr_tr=0.05):
+    dropped_na_variants = pvals[pvals['p_differential'].isna()]['variant_id'].unique()
+    failed_fit_df = tested[tested['variant_id'].isin(dropped_na_variants)]
+    print(dropped_na_variants.shape, failed_fit_df.shape)
+    tested = tested[~tested['variant_id'].isin(dropped_na_variants)]
+    pvals = pvals[~pvals['variant_id'].isin(dropped_na_variants)]
+    res_df = annotate_differential(
+        tested, pvals,
+        max_cover_tr=max_cover_tr,
+        differential_fdr_tr=differential_fdr_tr,
+    )
+    print(len(res_df.index), len(pvals.index))
+    return tested, failed_fit_df, res_df
+
+
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='Calculate ANOVA for tested CAVs')
+    parser = argparse.ArgumentParser(description='Annotate differential (cell-selective) CAVs from the mixed model fits')
     parser.add_argument('tested_variants', help='Tested variants')
     parser.add_argument('pvals', help='File with pvals calculated in LRT script')
     parser.add_argument('outpath', help='Outpath to save output to')
@@ -85,14 +101,7 @@ if __name__ == '__main__':
     tested = pd.read_table(args.tested_variants, low_memory=False)
     pvals = pd.read_table(args.pvals)
 
-    dropped_na_variants = pvals[pvals['p_differential'].isna()]['variant_id'].unique()
-    failed_fit_df = tested[tested['variant_id'].isin(dropped_na_variants)]
-    print(dropped_na_variants.shape, failed_fit_df.shape)
-    tested = tested[~tested['variant_id'].isin(dropped_na_variants)]
-    pvals = pvals[~pvals['variant_id'].isin(dropped_na_variants)]
-    pvals['group_es'] = pvals['group_es'] + 0.5
-    tested['es'] = tested['es'] + 0.5
-    res_df = main(
+    tested, failed_fit_df, res_df = main(
         tested, pvals,
         max_cover_tr=args.coverage_tr,
         differential_fdr_tr=args.fdr,
@@ -100,5 +109,4 @@ if __name__ == '__main__':
 
     tested.to_csv(f"{args.outpath}.tested.bed", sep='\t', index=False)
     failed_fit_df.to_csv(f"{args.outpath}.fit_fail.bed", sep='\t', index=False)
-    print(len(res_df.index), len(pvals.index))
     res_df.to_csv(f"{args.outpath}.pvals.bed", sep='\t', index=False)

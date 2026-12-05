@@ -1,7 +1,7 @@
 import pandas as pd
 import argparse
-from  genome_tools.data.extractors import tabix_extractor as TabixExtractor
-from genome_tools import genomic_interval as GenomicInterval
+from genome_tools.data.extractors import TabixExtractor
+from genome_tools import GenomicInterval
 
 
 def find_testable_pairs(melt, min_indivs_per_group, min_groups_per_variant, coverage_tr):
@@ -24,6 +24,25 @@ def find_testable_pairs(melt, min_indivs_per_group, min_groups_per_variant, cove
     ][['variant_id', 'group_id']].drop_duplicates()
 
     return melt.merge(testable_variant_group_pairs, on=['variant_id', 'group_id'])
+
+
+def main(input_df, metadata, min_indivs_per_group=3, min_groups_per_variant=2, coverage_tr=15):
+    input_df = input_df.query('BAD <= 1')
+    sample_id2indiv_id = metadata.set_index('sample_id')['indiv_id'].to_dict()
+    input_df['indiv_id'] = input_df['sample_id'].map(sample_id2indiv_id)
+    input_df['variant_id'] = input_df['#chr'] + "@" + input_df['end'].astype(str) + "@" + input_df['alt']
+
+    print("Finished reading non-aggregated file, shape:", input_df.shape)
+    print("Unique groups:", input_df['group_id'].unique())
+    assert input_df['group_id'].nunique() > 1, "Only one group, LRT is not applicable"
+
+    testable_snps = find_testable_pairs(
+        input_df,
+        min_indivs_per_group=min_indivs_per_group,
+        min_groups_per_variant=min_groups_per_variant,
+        coverage_tr=coverage_tr
+    )
+    return testable_snps
 
 
 if __name__ == '__main__':
@@ -50,23 +69,15 @@ if __name__ == '__main__':
         input_df = pd.read_table(args.input_data)
     
 
-    input_df.query('BAD <= 1', inplace=True)
-    sample_id2indiv_id = pd.read_table(args.metadata).set_index('sample_id')['indiv_id'].to_dict()
-    input_df['indiv_id'] = input_df['sample_id'].map(sample_id2indiv_id)
-    input_df['variant_id'] = input_df['#chr'] + "@" + input_df['end'].astype(str) + "@" + input_df['alt']
+    metadata = pd.read_table(args.metadata)
 
-    print("Finished reading non-aggregated file, shape:", input_df.shape)
-    print("Unique groups:", input_df['group_id'].unique())
-    assert input_df['group_id'].nunique() > 1, "Only one group, LRT is not applicable"
-
-    testable_snps = find_testable_pairs(
+    testable_snps = main(
         input_df,
+        metadata,
         min_indivs_per_group=args.min_indivs_per_group,
         min_groups_per_variant=args.min_groups,
         coverage_tr=args.coverage_tr
     )
-
-    testable_snps['es'] = testable_snps['es'] - 0.5
 
     testable_snps.to_csv(
         f"{args.prefix}.tested.bed",

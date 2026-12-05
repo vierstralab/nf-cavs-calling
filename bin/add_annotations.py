@@ -1,6 +1,6 @@
 import pandas as pd
 import argparse
-from AI_statistics.vectorized_estimators import calc_binom_variance
+from cavs_calling.ai_statistics.vectorized_estimators import calc_binom_variance
 import numpy as np
 from tqdm import tqdm
 
@@ -17,6 +17,20 @@ def calc_inverse_mse(row):
     return 1 / np.sqrt(calc_binom_variance(n, B).mean())
 
 
+def main(df, hotspots, footprints, peaks):
+    initial_df_len = len(df.index)
+    assert len(peaks) == len(hotspots) == len(footprints) == initial_df_len, f"Hotspots {len(hotspots)}, footprints {len(footprints)} and peaks {len(peaks)} should have the same length as the bed file {initial_df_len}."
+    df['hotspots'] = hotspots
+    df['footprints'] = footprints
+    df['peaks'] = peaks
+    
+    data = df[['BAD', 'coverage']].drop_duplicates()
+    data['inverse_mse'] = data.progress_apply(calc_inverse_mse, axis=1)
+    df = df.drop(columns=['inverse_mse', 'inverse_mse_x', 'inverse_mse_y'], errors='ignore').merge(data, on=['BAD', 'coverage'])
+    assert initial_df_len == len(df.index)
+    return df
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Add annotations to the bed file.')
     parser.add_argument('bed_file', type=str, help='Path to the bed file')
@@ -29,19 +43,9 @@ if __name__ == '__main__':
     print('Reading files')
 
     df = pd.read_table(args.bed_file)
-    initial_df_len = len(df.index)
     hotspots = read_indicator(args.hotspots)
     footprints = read_indicator(args.footprints)
     peaks = read_indicator(args.peaks)
 
-    assert len(peaks) == len(hotspots) == len(footprints) == initial_df_len, f"Hotspots {len(hotspots)}, footprints {len(footprints)} and peaks {len(peaks)} should have the same length as the bed file {initial_df_len}."
-    df['hotspots'] = hotspots
-    df['footprints'] = footprints
-    df['peaks'] = peaks
-    
-    data = df[['BAD', 'coverage']].drop_duplicates()
-    data['inverse_mse'] = data.progress_apply(calc_inverse_mse, axis=1)
-    df = df.drop(columns=['inverse_mse', 'inverse_mse_x', 'inverse_mse_y'], errors='ignore').merge(data, on=['BAD', 'coverage'])
-    assert initial_df_len == len(df.index)
+    df = main(df, hotspots, footprints, peaks)
     df.to_csv(args.output, index=False, sep='\t')
-    

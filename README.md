@@ -7,6 +7,7 @@ Nextflow pipeline for calling of chromatin altering variants (CAVs).
 - bcftools (http://www.htslib.org/)
 - bedtools (https://bedtools.readthedocs.io/)
 - babachi (https://github.com/autosome-ru/BABACHI)
+- cavs-calling (https://github.com/vierstralab/cavs-calling): statistics used by the scripts in `bin/`
 
 
 ## Usage

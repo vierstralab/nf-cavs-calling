@@ -26,5 +26,6 @@ dependencies:
   - pip:
     - babachi
     - git+https://github.com/wishabc/nmf-tools.git
-    - git+https://github.com/vierstralab/genome-tools.git@plotting
+    - git+https://github.com/vierstralab/genome-tools.git@development
+    - git+https://github.com/vierstralab/cavs-calling.git
 prefix: /home/sabramov/miniconda3/envs/cavs-calling
